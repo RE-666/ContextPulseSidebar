@@ -1,4 +1,4 @@
-# Context Pulse 架构与二次开发导航 (`v2.1.0`)
+# Context Pulse 架构与二次开发导航 (`v2.2.0`)
 
 本文档用于在不扫描全仓源码的情况下，快速定位侧边栏（`bound`）与全局插件页（`global`）的模块边界、关键函数、DOM ID 与数据流。
 
@@ -131,7 +131,7 @@ flowchart LR
 
 ## 7. 构建、验证、部署与回滚命令
 
-工作目录：`antigravity-context-pulse/`
+工作目录：`ContextPulseSidebar/`
 
 ```powershell
 # 1. 类型检查（若 PowerShell 禁用 .ps1 脚本，用 node 直接运行 tsc）
@@ -143,8 +143,13 @@ npm run build
 # 3. 运行单元测试、Hook 集成测试与 MCP E2E 测试
 npm test
 
-# 4. 安全部署到本地 Antigravity 插件目录（自动备份旧版本到 plugin_data/backups/）
+# 4. 生成跨平台离线发布包（release/context-pulse-v<version>.zip + SHA256SUMS.txt）
+npm run package
+
+# 5. 安全部署到本地 Antigravity 插件目录（自动备份旧版本到 plugin_data/backups/）
 npm run deploy
+# 或使用跨平台安装/卸载/回滚脚本：
+# scripts/install.ps1 / scripts/install.sh / scripts/uninstall.ps1 / scripts/uninstall.sh
 ```
 
-> **版本回滚**：如需回滚源码，使用 `git checkout v2.0.0-baseline` 并重跑 `npm run build; npm run deploy`；或直接将 `~/.gemini/config/plugin_data/context-pulse/backups/plugin-<timestamp>` 还原到 `~/.gemini/config/plugins/context-pulse`。
+> **版本回滚**：如需回滚源码，使用 `git checkout v2.1.0`（或 `v2.0.0-baseline`）并重跑 `npm run build; npm run deploy`；或运行 `powershell -ExecutionPolicy Bypass -File scripts/uninstall.ps1 -Rollback`（macOS/Linux：`bash scripts/uninstall.sh --rollback`）直接从 `~/.gemini/config/plugin_data/context-pulse/backups/` 还原上一版本。

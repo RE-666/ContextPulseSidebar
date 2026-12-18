@@ -916,7 +916,8 @@ async function testMcpServerE2E() {
     assert.ok(html.includes('id="btn-toggle-details"'), "collapsible details drawer toggle included");
     assert.ok(html.includes('id="details-body"'), "collapsible details body included");
     assert.ok(html.includes('data-cap="512000"'), "512K limit preset included");
-    assert.ok(html.includes("v2.1.0"), "v2.1.0 version badge included");
+    const pkgVersion = JSON.parse(readFileSync(join(rootDir, "package.json"), "utf-8")).version;
+    assert.ok(html.includes(`v${pkgVersion}`), `v${pkgVersion} version badge included`);
     assert.ok(html.includes('id="tab-btn-sessions"'), "sessions tab button ID included");
     assert.ok(
       /id="btn-autofollow"[^>]*class="[^"]*hidden/.test(html),

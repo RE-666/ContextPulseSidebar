@@ -42,7 +42,7 @@ function loadAppHtml(): string {
   throw new Error(`Context Pulse UI bundle not found. Checked: ${candidates.join(", ")}`);
 }
 
-const APP_VERSION = typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "2.1.0";
+const APP_VERSION = typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "2.2.0";
 
 const server = new Server(
   {

@@ -1,0 +1,97 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify version tag matches package.json
+        run: |
+          set -euo pipefail
+          PKG_TAG="v$(node -p "require('./package.json').version")"
+          if [[ "${GITHUB_REF_TYPE:-}" == "tag" && "${GITHUB_REF_NAME}" != "${PKG_TAG}" ]]; then
+            echo "Tag ${GITHUB_REF_NAME} does not match package.json version ${PKG_TAG}" >&2
+            exit 1
+          fi
+          echo "RELEASE_TAG=${PKG_TAG}" >> "$GITHUB_ENV"
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build
+        run: npm run build
+
+      - name: Run tests
+        run: npm test
+
+      - name: Package release archive
+        run: npm run package
+
+      - name: Smoke test release archive
+        run: |
+          set -euo pipefail
+          (cd release && sha256sum -c SHA256SUMS.txt)
+          rm -rf /tmp/cp-release-test /tmp/cp-target /tmp/cp-data
+          mkdir -p /tmp/cp-release-test
+          unzip -q "release/context-pulse-${RELEASE_TAG}.zip" -d /tmp/cp-release-test
+          export CONTEXT_PULSE_TARGET_DIR=/tmp/cp-target
+          export CONTEXT_PULSE_DATA_DIR=/tmp/cp-data
+          bash /tmp/cp-release-test/install.sh
+          test -f /tmp/cp-target/plugin.json
+          bash /tmp/cp-release-test/install.sh
+          bash /tmp/cp-release-test/uninstall.sh --rollback
+          bash /tmp/cp-release-test/uninstall.sh --purge
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          NOTES_FILE="$(mktemp)"
+          printf '%s\n' \
+            '## 一键安装 / One-Line Install' \
+            '' \
+            '**Windows (PowerShell):**' \
+            '```powershell' \
+            'irm https://raw.githubusercontent.com/RE-666/ContextPulseSidebar/main/scripts/install.ps1 | iex' \
+            '```' \
+            '' \
+            '**macOS / Linux:**' \
+            '```bash' \
+            'curl -fsSL https://raw.githubusercontent.com/RE-666/ContextPulseSidebar/main/scripts/install.sh | bash' \
+            '```' \
+            '' \
+            '也可以下载下方 `context-pulse-*.zip` 解压后运行其中的 `install.ps1` 或 `install.sh` 离线安装。' \
+            '' \
+            "详细变更见 [CHANGELOG.md](https://github.com/RE-666/ContextPulseSidebar/blob/${RELEASE_TAG}/CHANGELOG.md)。" \
+            > "$NOTES_FILE"
+          if gh release view "${RELEASE_TAG}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" \
+              "release/context-pulse-${RELEASE_TAG}.zip" \
+              "release/SHA256SUMS.txt" \
+              --clobber
+          else
+            gh release create "${RELEASE_TAG}" \
+              "release/context-pulse-${RELEASE_TAG}.zip" \
+              "release/SHA256SUMS.txt" \
+              --title "Context Pulse ${RELEASE_TAG}" \
+              --notes-file "$NOTES_FILE"
+          fi

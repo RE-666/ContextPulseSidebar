@@ -1,6 +1,17 @@
 # Changelog
 
-All notable changes to **Context Pulse** (`antigravity-context-pulse`) are documented in this file.
+All notable changes to **Context Pulse** (`ContextPulseSidebar`) are documented in this file.
+
+## [2.2.0] - 2026-12-18
+
+### Added
+- **Zero-Dependency Cross-Platform Release Packager (`scripts/package.mjs`)**: Generates deterministic POSIX-compatible `release/context-pulse-v<version>.zip` (zero `node_modules`) and `release/SHA256SUMS.txt` via `npm run package`.
+- **Cross-Platform Install / Uninstall / Rollback Scripts**: Added `scripts/install.ps1`, `scripts/install.sh`, `scripts/uninstall.ps1`, and `scripts/uninstall.sh` supporting online GitHub Releases download (with SHA-256 verification), offline zip installation, local source installation, automatic 3-slot backup rotation, and `-Rollback` / `--rollback` recovery.
+- **GitHub Actions CI & Auto-Release Workflows**: Added `.github/workflows/ci.yml` and `.github/workflows/release.yml` to run typecheck, build, tests, packaging, and installer smoke tests on `main` pushes, PRs, and `v*` tag releases.
+- **Open-Source Documentation & Metadata**: Added bilingual `README.md` (Chinese) + `README.en.md` (English), MIT `LICENSE`, `.gitattributes` (enforcing LF on `.sh`/`.yml`), and repository/author metadata in `package.json` and `plugin-template/plugin.json`.
+
+### Changed
+- **Workspace Migration & Dynamic Version Injection**: Migrated repository from `antigravity-context-pulse` to `ContextPulseSidebar`, updated `scripts/build.mjs` and `src/ui/app.html` to inject `__APP_VERSION__` into static HTML badges, and updated `tests/verify.mjs` to assert the version from `package.json`.
 
 ## [2.1.0] - 2026-12-18
 

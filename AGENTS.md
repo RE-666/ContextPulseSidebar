@@ -11,8 +11,9 @@
 - **Backward-Compatible Telemetry**: Do not strip fields from `MetricsSnapshot` that tests or MCP consumers expect (`cacheWarmth`, `estimatedCostUsd`, `cacheSavingsUsd`, `title` overrides); keep UI simplification in the `src/ui/` presentation layer.
 
 ## Verification & Deployment (Windows PowerShell)
-Run in `antigravity-context-pulse/` (use `;` instead of `&&` in PowerShell 5.1):
+Run in `ContextPulseSidebar/` (use `;` instead of `&&` in PowerShell 5.1):
 - `node node_modules/typescript/bin/tsc --noEmit -p tsconfig.json`
 - `npm run build`
 - `npm test`
-- `npm run deploy`
+- `npm run package` (builds `release/context-pulse-v<version>.zip` + `SHA256SUMS.txt`)
+- `npm run deploy` (or `scripts/install.ps1` / `scripts/install.sh` / `scripts/uninstall.ps1` / `scripts/uninstall.sh`)

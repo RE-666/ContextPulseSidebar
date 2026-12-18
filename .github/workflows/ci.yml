@@ -1,0 +1,55 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Build
+        run: npm run build
+
+      - name: Run tests
+        run: npm test
+
+      - name: Package release archive
+        run: npm run package
+
+      - name: Smoke test release archive & shell installers
+        run: |
+          set -euo pipefail
+          cd release
+          sha256sum -c SHA256SUMS.txt
+          cd ..
+          rm -rf /tmp/cp-release-test /tmp/cp-target /tmp/cp-data
+          mkdir -p /tmp/cp-release-test
+          unzip -q release/context-pulse-v*.zip -d /tmp/cp-release-test
+          export CONTEXT_PULSE_TARGET_DIR=/tmp/cp-target
+          export CONTEXT_PULSE_DATA_DIR=/tmp/cp-data
+          bash /tmp/cp-release-test/install.sh
+          test -f /tmp/cp-target/plugin.json
+          test -f /tmp/cp-target/dist/server.mjs
+          bash /tmp/cp-release-test/install.sh
+          test -d /tmp/cp-data/backups
+          bash /tmp/cp-release-test/uninstall.sh --rollback
+          test -f /tmp/cp-target/plugin.json
+          bash /tmp/cp-release-test/uninstall.sh --purge
+          test ! -d /tmp/cp-target
+          test ! -d /tmp/cp-data

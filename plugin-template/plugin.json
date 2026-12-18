@@ -2,7 +2,13 @@
   "name": "context-pulse",
   "displayName": "Context Pulse",
   "description": "Real-time monitor for Antigravity conversation context usage, token speed (tok/s), cache hit rate, and one-click /compact execution.",
-  "version": "2.1.0",
+  "version": "2.2.0",
+  "author": {
+    "name": "RE-666",
+    "url": "https://github.com/RE-666"
+  },
+  "homepage": "https://github.com/RE-666/ContextPulseSidebar",
+  "repository": "https://github.com/RE-666/ContextPulseSidebar",
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
     "Open Context Pulse to inspect my current context window and token speed",
