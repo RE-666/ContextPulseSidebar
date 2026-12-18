@@ -1,0 +1,44 @@
+{
+  "context-pulse-telemetry": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "node dist/hook.mjs",
+        "timeout": 5
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "call_mcp_tool|.*open_context_pulse|.*get_context_summary",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "node dist/hook.mjs",
+            "timeout": 5
+          }
+        ]
+      }
+    ],
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "node dist/hook.mjs",
+        "timeout": 5
+      }
+    ],
+    "PostInvocation": [
+      {
+        "type": "command",
+        "command": "node dist/hook.mjs",
+        "timeout": 5
+      }
+    ],
+    "Stop": [
+      {
+        "type": "command",
+        "command": "node dist/hook.mjs",
+        "timeout": 5
+      }
+    ]
+  }
+}

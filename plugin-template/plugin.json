@@ -1,0 +1,12 @@
+{
+  "name": "context-pulse",
+  "displayName": "Context Pulse",
+  "description": "Real-time monitor for Antigravity conversation context usage, token speed (tok/s), cache hit rate, and one-click /compact execution.",
+  "version": "2.0.0",
+  "logo": "assets/logo.svg",
+  "suggestedPrompts": [
+    "Open Context Pulse to inspect my current context window and token speed",
+    "Check my current conversation token usage and cache hit rate",
+    "Summarize whether I should run /compact right now"
+  ]
+}
