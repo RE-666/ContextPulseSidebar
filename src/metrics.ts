@@ -1211,6 +1211,37 @@ function resolveLimitForConversation(
   return { contextLimit: modelInfo.defaultContextLimit, limitSource: "auto" };
 }
 
+/**
+ * In multi-model conversations (e.g. Plan/Execute switching between Gemini 4 Neon 512K
+ * and Gemini 4 Hydrogen 1M), bind the hard ceiling and soft comfort limit to the
+ * strictest model used in the main conversation so the hard cap does not jump per step.
+ */
+function resolveConversationModelLimits(
+  primaryModelInfo: ModelInfo,
+  invocations: InvocationRecord[],
+): ModelInfo {
+  let minHard = primaryModelInfo.defaultContextLimit;
+  let minSoft = primaryModelInfo.softCompactTokens;
+  const seen = new Set<string>();
+  for (const inv of invocations) {
+    const id = (inv.model || "").trim();
+    if (!id || id === "unknown" || seen.has(id)) continue;
+    seen.add(id);
+    const info = resolveModelInfo(id);
+    if (info.defaultContextLimit < minHard) {
+      minHard = info.defaultContextLimit;
+    }
+    if (info.softCompactTokens < minSoft) {
+      minSoft = info.softCompactTokens;
+    }
+  }
+  return {
+    ...primaryModelInfo,
+    defaultContextLimit: minHard,
+    softCompactTokens: Math.min(minSoft, minHard),
+  };
+}
+
 function applyHookTelemetry(
   invocations: InvocationRecord[],
   hookMap: Map<number, HookTelemetryEntry>,
@@ -1548,7 +1579,7 @@ export function getMetricsSnapshot(options?: {
     const lastInv = p.invocations[p.invocations.length - 1];
     const model =
       lastInv?.model || liveState.conversations?.[p.id]?.modelName || "unknown";
-    const modelInfo = resolveModelInfo(model);
+    const modelInfo = resolveConversationModelLimits(resolveModelInfo(model), p.invocations);
     const { contextLimit } = resolveLimitForConversation(p.id, modelInfo, prefs);
     const contextTokens = lastInv ? lastInv.totalContextAfter : 0;
     const usagePct =
@@ -1613,7 +1644,7 @@ export function getMetricsSnapshot(options?: {
   const lastInv = enrichedInvocations[enrichedInvocations.length - 1] || null;
   const model =
     lastInv?.model || liveState.conversations?.[targetParsed.id]?.modelName || "unknown";
-  const modelInfo = resolveModelInfo(model);
+  const modelInfo = resolveConversationModelLimits(resolveModelInfo(model), enrichedInvocations);
   const { contextLimit, limitSource } = resolveLimitForConversation(
     targetParsed.id,
     modelInfo,

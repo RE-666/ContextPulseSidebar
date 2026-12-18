@@ -1,4 +1,4 @@
-# Context Pulse (Antigravity Plugin) v2.2.0
+# Context Pulse (Antigravity Plugin) v2.2.1
 
 Streamlined real-time context window monitor and one-click `/compact` / handoff controller for Google Antigravity.
 

@@ -339,6 +339,90 @@ async function testMetricsAndRealTranscript() {
   assert.equal(customScaleSnap.context?.effectiveLimit, 400_000);
   assert.equal(customScaleSnap.context?.comfortMarkerPct, null);
 
+  // Multi-model bottleneck hard limit: Neon (512K) + Hydrogen (1M) stays locked at 512K even when last step is Hydrogen
+  const dualModelId = "11111111-aaaa-0000-0000-000000000005";
+  const dualModelDir = join(scaleAppData, "brain", dualModelId, ".system_generated", "logs");
+  mkdirSync(dualModelDir, { recursive: true });
+  writeFileSync(
+    join(dualModelDir, "transcript.jsonl"),
+    [
+      {
+        step_index: 0,
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        content: "<USER_REQUEST>\nDual model bottleneck test\n</USER_REQUEST>",
+      },
+      {
+        step_index: 1,
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        model: "gemini-4-neon-high",
+        input_tokens: 79_900,
+        cache_read_tokens: 0,
+        output_tokens: 100,
+      },
+      {
+        step_index: 2,
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        model: "gemini-4-hydrogen-high",
+        input_tokens: 119_900,
+        cache_read_tokens: 0,
+        output_tokens: 100,
+      },
+    ]
+      .map((r) => JSON.stringify(r))
+      .join("\n") + "\n",
+    "utf-8",
+  );
+  const dualSnap = getMetricsSnapshot({
+    conversationId: dualModelId,
+    autoFollow: false,
+    pluginDataDir: pluginData,
+    appDataDir: scaleAppData,
+  });
+  assert.equal(dualSnap.activeConversation?.model, "gemini-4-hydrogen-high");
+  assert.equal(dualSnap.context?.contextLimit, 512_000, "multi-model conversation uses 512K bottleneck hard limit");
+  assert.equal(dualSnap.context?.scaleMode, "comfort");
+  assert.equal(dualSnap.context?.effectiveLimit, 200_000);
+  const dualSummary = dualSnap.conversations.find((c) => c.id === dualModelId);
+  assert.equal(dualSummary?.contextLimit, 512_000, "conversation summary also uses 512K bottleneck hard limit");
+
+  // Pure Hydrogen conversation keeps native 1M limit
+  const pureHydrogenId = "11111111-aaaa-0000-0000-000000000006";
+  const pureHydrogenDir = join(scaleAppData, "brain", pureHydrogenId, ".system_generated", "logs");
+  mkdirSync(pureHydrogenDir, { recursive: true });
+  writeFileSync(
+    join(pureHydrogenDir, "transcript.jsonl"),
+    [
+      {
+        step_index: 0,
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        content: "<USER_REQUEST>\nPure hydrogen test\n</USER_REQUEST>",
+      },
+      {
+        step_index: 1,
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        model: "gemini-4-hydrogen-high",
+        input_tokens: 119_900,
+        cache_read_tokens: 0,
+        output_tokens: 100,
+      },
+    ]
+      .map((r) => JSON.stringify(r))
+      .join("\n") + "\n",
+    "utf-8",
+  );
+  const pureHydrogenSnap = getMetricsSnapshot({
+    conversationId: pureHydrogenId,
+    autoFollow: false,
+    pluginDataDir: pluginData,
+    appDataDir: scaleAppData,
+  });
+  assert.equal(pureHydrogenSnap.context?.contextLimit, 1_000_000, "pure hydrogen conversation keeps 1M hard limit");
+
   // Multi-model collaboration assertions
   assert.ok(snap.models, "models breakdown present");
   assert.equal(snap.models.distinctModels, 3);

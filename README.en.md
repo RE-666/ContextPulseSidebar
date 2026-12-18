@@ -1,4 +1,4 @@
-# Context Pulse Sidebar (`v2.2.0`)
+# Context Pulse Sidebar (`v2.2.1`)
 
 [中文文档](README.md) | **English**
 
@@ -43,8 +43,8 @@ curl -fsSL https://raw.githubusercontent.com/RE-666/ContextPulseSidebar/main/scr
 ```
 
 > **Install a specific version:**
-> - Windows: `$env:CONTEXT_PULSE_VERSION="v2.2.0"; irm https://raw.githubusercontent.com/RE-666/ContextPulseSidebar/main/scripts/install.ps1 | iex`
-> - macOS / Linux: `CONTEXT_PULSE_VERSION=v2.2.0 curl -fsSL https://raw.githubusercontent.com/RE-666/ContextPulseSidebar/main/scripts/install.sh | bash`
+> - Windows: `$env:CONTEXT_PULSE_VERSION="v2.2.1"; irm https://raw.githubusercontent.com/RE-666/ContextPulseSidebar/main/scripts/install.ps1 | iex`
+> - macOS / Linux: `CONTEXT_PULSE_VERSION=v2.2.1 curl -fsSL https://raw.githubusercontent.com/RE-666/ContextPulseSidebar/main/scripts/install.sh | bash`
 
 ### Option 2: Offline Release Archive
 

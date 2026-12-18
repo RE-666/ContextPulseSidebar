@@ -7,7 +7,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const rootDir = join(__dirname, "..");
 const distDir = join(rootDir, "dist");
 const pkg = JSON.parse(readFileSync(join(rootDir, "package.json"), "utf-8"));
-const appVersion = typeof pkg.version === "string" && pkg.version.trim() ? pkg.version.trim() : "2.2.0";
+const appVersion = typeof pkg.version === "string" && pkg.version.trim() ? pkg.version.trim() : "2.2.1";
 const define = {
   __APP_VERSION__: JSON.stringify(appVersion),
 };

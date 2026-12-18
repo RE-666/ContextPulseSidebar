@@ -21,7 +21,7 @@ if (!existsSync(join(templateDir, "plugin.json"))) {
 }
 
 const pkg = JSON.parse(readFileSync(join(rootDir, "package.json"), "utf-8"));
-const version = typeof pkg.version === "string" && pkg.version.trim() ? pkg.version.trim() : "2.2.0";
+const version = typeof pkg.version === "string" && pkg.version.trim() ? pkg.version.trim() : "2.2.1";
 const tag = `v${version}`;
 const zipName = `context-pulse-${tag}.zip`;
 

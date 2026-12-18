@@ -2,7 +2,7 @@ import { App } from "@modelcontextprotocol/ext-apps";
 import type { HandoffSummaryResult, MetricsSnapshot } from "../metrics.js";
 
 export const APP_VERSION =
-  typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "2.2.0";
+  typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "2.2.1";
 
 export const app = new App({ name: "Context Pulse", version: APP_VERSION }, {});
 

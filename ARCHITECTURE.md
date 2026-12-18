@@ -1,4 +1,4 @@
-# Context Pulse 架构与二次开发导航 (`v2.2.0`)
+# Context Pulse 架构与二次开发导航 (`v2.2.1`)
 
 本文档用于在不扫描全仓源码的情况下，快速定位侧边栏（`bound`）与全局插件页（`global`）的模块边界、关键函数、DOM ID 与数据流。
 
@@ -109,7 +109,7 @@ flowchart LR
 
 ## 5. 动态舒适区标尺规则（以 Gemini 4 Neon 为例）
 
-- **真实硬上限校准**：Antigravity 中 `gemini-4-neon` 系列模型真实硬上限已校准为 **`512K`**（推荐长对话舒适上限 `softCompactTokens = 200K`）。
+- **真实硬上限校准**：Antigravity 中 `gemini-4-neon` 系列模型真实硬上限已校准为 **`512K`**（推荐长对话舒适上限 `softCompactTokens = 200K`）。当同一主对话出现多模型协作切换（如 `Gemini 4 Neon` 512K 规划 + `Gemini 4 Hydrogen` 1M 执行）时，`resolveConversationModelLimits()` 会按主对话中出现过的**最小瓶颈硬上限**锁定为 `512K`，避免随单步执行模型在 `512K` 与 `1.00M` 之间跳变。
 - **三种标尺模式（`context.scaleMode`）**：
   1. **`comfort`（默认，且当前占用 ≤ `200K`）**：进度条 100% 对应 **`200K`**，显示 `舒适上限 · 硬上限 512K`。达到 `70%`（140K）起标黄温和提醒，达到 `85%`（170K）提示建议压缩。
   2. **`hard`（`Auto` 下占用 > `200K`）**：进度条自动切换至真实硬上限 **`512K`**，在 `39.1%` 处亮起蓝色舒适区刻度线 `#bar-comfort-tick`，标签变为 `硬上限 · 已超 200K 舒适区`；达到硬上限 `85%`（435K）升级为红色严重预警。

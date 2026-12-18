@@ -2,6 +2,11 @@
 
 All notable changes to **Context Pulse** (`ContextPulseSidebar`) are documented in this file.
 
+## [2.2.1] - 2026-12-19
+
+### Fixed
+- **Stable Bottleneck Hard Limit in Multi-Model Conversations**: Added `resolveConversationModelLimits()` in `src/metrics.ts` so conversations combining models with different context windows (e.g. `Gemini 4 Neon` 512K planner + `Gemini 4 Hydrogen` 1M executor) lock to the strictest hard ceiling (`512K`) across all turns instead of jumping between `512K` and `1.00M` depending on the latest step's model. Pure single-model `1M` conversations retain `1.00M`.
+
 ## [2.2.0] - 2026-12-18
 
 ### Added
