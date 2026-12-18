@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { homedir, tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -67,7 +67,7 @@ async function testMetricsAndRealTranscript() {
     format: "esm",
   });
 
-  const { buildHandoffPrompt, getMetricsSnapshot, parseTranscript } = await import(
+  const { buildHandoffPrompt, getMetricsSnapshot, loadPrefs, parseTranscript, resolveModelInfo, savePrefs } = await import(
     new URL(`file:///${bundledMetrics.replace(/\\/g, "/")}`).href
   );
 
@@ -213,6 +213,8 @@ async function testMetricsAndRealTranscript() {
   assert.equal(snap.context?.compactionCount, 1);
   assert.equal(snap.context?.lastCompactionSavedTokens, 95000);
   assert.equal(snap.context?.empiricalCompactAt, 120000);
+  assert.equal(snap.series[0]?.deltaContextTokens, 120400, "first step delta equals totalContextAfter");
+  assert.equal(snap.series[1]?.deltaContextTokens, 25600 - 120400, "compaction step records negative delta");
   assert.ok(["warm", "cooling", "cold"].includes(snap.context?.cacheWarmth));
   assert.ok(snap.totals?.estimatedCostUsd > 0);
   assert.ok(snap.totals?.cacheSavingsUsd > 0);
@@ -220,6 +222,122 @@ async function testMetricsAndRealTranscript() {
   assert.equal(snap.speed?.currentTps, 200);
   assert.equal(snap.speed?.transcriptSampleCount, 1);
   assert.equal(snap.speed?.hookSampleCount, 1);
+
+  // 1B-2: Gemini 4 Neon 512K calibration, (XHigh) label, dynamic comfort->hard->custom scale, & prefs v2 backup
+  const neonHigh = resolveModelInfo("gemini-4-neon-high");
+  assert.equal(neonHigh.defaultContextLimit, 512_000, "gemini-4-neon-high calibrated to 512K");
+  assert.equal(neonHigh.label, "Gemini 4 Neon (High)");
+  const neonXHigh = resolveModelInfo("gemini-4-neon-xhigh");
+  assert.equal(neonXHigh.defaultContextLimit, 512_000, "gemini-4-neon-xhigh calibrated to 512K");
+  assert.equal(neonXHigh.label, "Gemini 4 Neon (XHigh)");
+
+  const scaleAppData = join(tmp, "scaleappdata");
+  const writeNeonTranscript = (cid, ctxTokensList) => {
+    const dir = join(scaleAppData, "brain", cid, ".system_generated", "logs");
+    mkdirSync(dir, { recursive: true });
+    const rows = [
+      {
+        step_index: 0,
+        source: "USER_EXPLICIT",
+        type: "USER_INPUT",
+        content: "<USER_REQUEST>\nScale test\n</USER_REQUEST>",
+      },
+      ...ctxTokensList.map((toks, idx) => ({
+        step_index: idx + 1,
+        source: "MODEL",
+        type: "PLANNER_RESPONSE",
+        model: "gemini-4-neon-xhigh",
+        input_tokens: Math.max(0, toks - 100),
+        cache_read_tokens: 0,
+        output_tokens: 100,
+      })),
+    ];
+    writeFileSync(join(dir, "transcript.jsonl"), rows.map((r) => JSON.stringify(r)).join("\n") + "\n", "utf-8");
+  };
+
+  const comfortOkId = "11111111-aaaa-0000-0000-000000000001";
+  writeNeonTranscript(comfortOkId, [50_000, 100_000]);
+  const comfortOkSnap = getMetricsSnapshot({
+    conversationId: comfortOkId,
+    autoFollow: false,
+    pluginDataDir: pluginData,
+    appDataDir: scaleAppData,
+  });
+  assert.equal(comfortOkSnap.context?.scaleMode, "comfort");
+  assert.equal(comfortOkSnap.context?.effectiveLimit, 200_000);
+  assert.equal(comfortOkSnap.context?.effectiveUsagePct, 50);
+  assert.equal(comfortOkSnap.context?.comfortMarkerPct, null);
+  assert.equal(comfortOkSnap.context?.alertLevel, "ok");
+  assert.equal(comfortOkSnap.series[1]?.deltaContextTokens, 50_000);
+
+  const comfortWarnId = "11111111-aaaa-0000-0000-000000000002";
+  writeNeonTranscript(comfortWarnId, [150_000]);
+  const comfortWarnSnap = getMetricsSnapshot({
+    conversationId: comfortWarnId,
+    autoFollow: false,
+    pluginDataDir: pluginData,
+    appDataDir: scaleAppData,
+  });
+  assert.equal(comfortWarnSnap.context?.scaleMode, "comfort");
+  assert.equal(comfortWarnSnap.context?.effectiveUsagePct, 75);
+  assert.equal(comfortWarnSnap.context?.alertLevel, "warn");
+
+  const hardWarnId = "11111111-aaaa-0000-0000-000000000003";
+  writeNeonTranscript(hardWarnId, [256_000]);
+  const hardWarnSnap = getMetricsSnapshot({
+    conversationId: hardWarnId,
+    autoFollow: false,
+    pluginDataDir: pluginData,
+    appDataDir: scaleAppData,
+  });
+  assert.equal(hardWarnSnap.context?.scaleMode, "hard");
+  assert.equal(hardWarnSnap.context?.effectiveLimit, 512_000);
+  assert.equal(hardWarnSnap.context?.effectiveUsagePct, 50);
+  assert.equal(hardWarnSnap.context?.comfortMarkerPct, 39.1);
+  assert.equal(hardWarnSnap.context?.alertLevel, "warn");
+  assert.equal(hardWarnSnap.context?.fullnessLabel, "超出舒适区");
+
+  const hardCritId = "11111111-aaaa-0000-0000-000000000004";
+  writeNeonTranscript(hardCritId, [450_000]);
+  const hardCritSnap = getMetricsSnapshot({
+    conversationId: hardCritId,
+    autoFollow: false,
+    pluginDataDir: pluginData,
+    appDataDir: scaleAppData,
+  });
+  assert.equal(hardCritSnap.context?.scaleMode, "hard");
+  assert.equal(hardCritSnap.context?.alertLevel, "critical");
+  assert.equal(hardCritSnap.context?.fullnessLabel, "即将满载");
+
+  // Legacy v1 prefs.json backup on migration + custom limit scaleMode
+  const migPluginData = join(tmp, "migplugindata");
+  mkdirSync(migPluginData, { recursive: true });
+  writeFileSync(
+    join(migPluginData, "prefs.json"),
+    JSON.stringify({
+      globalContextLimit: null,
+      perConversationLimit: { [hardWarnId]: 400_000 },
+    }),
+    "utf-8",
+  );
+  const loadedMigPrefs = loadPrefs(migPluginData);
+  savePrefs(migPluginData, loadedMigPrefs);
+  const backupFiles = readdirSync(join(migPluginData, "backups")).filter((f) =>
+    f.startsWith("prefs-v1-"),
+  );
+  assert.equal(backupFiles.length, 1, "creates v1 prefs backup before upgrading to schemaVersion 2");
+  const upgradedPrefs = JSON.parse(readFileSync(join(migPluginData, "prefs.json"), "utf-8"));
+  assert.equal(upgradedPrefs.schemaVersion, 2);
+
+  const customScaleSnap = getMetricsSnapshot({
+    conversationId: hardWarnId,
+    autoFollow: false,
+    pluginDataDir: migPluginData,
+    appDataDir: scaleAppData,
+  });
+  assert.equal(customScaleSnap.context?.scaleMode, "custom");
+  assert.equal(customScaleSnap.context?.effectiveLimit, 400_000);
+  assert.equal(customScaleSnap.context?.comfortMarkerPct, null);
 
   // Multi-model collaboration assertions
   assert.ok(snap.models, "models breakdown present");
@@ -791,11 +909,14 @@ async function testMcpServerE2E() {
     assert.ok(html.includes("handoff-preview-box"), "handoff preview box included");
     assert.ok(html.includes("binding-badge"), "binding badge included");
     assert.ok(html.includes("cp-bind-locked"), "binding badge styles included");
-    assert.ok(html.includes('id="conv-readonly"'), "read-only conversation bar included");
-    assert.ok(html.includes("cp-conv-readonly"), "read-only conversation bar styles included");
-    assert.ok(html.includes('id="conv-title-wrap"'), "conversation title wrapper included");
-    assert.ok(html.includes('id="conv-title-input"'), "inline title edit input included");
-    assert.ok(html.includes('id="btn-edit-title"'), "inline title edit button included");
+    assert.ok(html.includes('id="ctx-scale-tag"'), "dynamic scale tag included");
+    assert.ok(html.includes('id="ctx-meta-strip"'), "single-line meta strip included");
+    assert.ok(html.includes('id="btn-toggle-advanced"'), "collapsible advanced options toggle included");
+    assert.ok(html.includes('id="advanced-panel"'), "collapsible advanced options panel included");
+    assert.ok(html.includes('id="btn-toggle-details"'), "collapsible details drawer toggle included");
+    assert.ok(html.includes('id="details-body"'), "collapsible details body included");
+    assert.ok(html.includes('data-cap="512000"'), "512K limit preset included");
+    assert.ok(html.includes("v2.1.0"), "v2.1.0 version badge included");
     assert.ok(html.includes('id="tab-btn-sessions"'), "sessions tab button ID included");
     assert.ok(
       /id="btn-autofollow"[^>]*class="[^"]*hidden/.test(html),
@@ -818,6 +939,15 @@ async function testMcpServerE2E() {
     assert.ok(html.includes("cp-bind-provisional"), "provisional bind badge style bundled");
     assert.ok(html.includes("wait_for_bind"), "wait_for_bind polling bundled");
     assert.ok(html.includes("provisional-hook"), "provisional-hook state handling bundled");
+
+    // Verify removed redundant UI elements stay absent
+    assert.ok(!html.includes("svg-spd-wrap"), "speed chart removed");
+    assert.ok(!html.includes("btn-pause"), "pause button removed");
+    assert.ok(!html.includes("btn-attach-diag"), "attach diagnostics button removed");
+    assert.ok(!html.includes("cache-warmth-pill"), "heuristic cache warmth pill removed");
+    assert.ok(!html.includes("kpi-turns-left"), "estimated turns left KPI removed");
+    assert.ok(!html.includes("conv-title-input"), "inline title input bar removed");
+    assert.ok(!html.includes("等效费用"), "pseudo-precise USD cost label removed");
 
     const openCall = await rpc("tools/call", { name: "open_context_pulse", arguments: {} });
     assert.ok(openCall.content?.[0]?.text);
@@ -909,13 +1039,18 @@ async function testMcpServerE2E() {
     assert.equal(metaOpenParams.structuredContent.boundConversationId, convB);
     assert.equal(metaOpenParams.structuredContent.autoFollow, false);
 
-    // Independent per-conversation pane_state persistence
+    // Independent per-conversation pane_state persistence (including detailsExpanded/advancedExpanded & legacy spd-chart normalization)
     await rpc("tools/call", {
       name: "set_context_preferences",
       arguments: {
         conversation_id: convA,
         auto_follow: false,
-        pane_state: { activeTab: "models", spdLogScale: true, compactFocus: "Focus A" },
+        pane_state: {
+          activeTab: "models",
+          detailsExpanded: true,
+          advancedExpanded: false,
+          compactFocus: "Focus A",
+        },
       },
     });
     await rpc("tools/call", {
@@ -923,7 +1058,12 @@ async function testMcpServerE2E() {
       arguments: {
         conversation_id: convB,
         auto_follow: false,
-        pane_state: { activeTab: "steps", spdLogScale: false, compactFocus: "Focus B" },
+        pane_state: {
+          activeTab: "spd-chart",
+          detailsExpanded: false,
+          advancedExpanded: true,
+          compactFocus: "Focus B",
+        },
       },
     });
 
@@ -937,12 +1077,14 @@ async function testMcpServerE2E() {
     });
     assert.equal(pollA.structuredContent.boundConversationId, convA);
     assert.equal(pollA.structuredContent.paneState?.activeTab, "models");
-    assert.equal(pollA.structuredContent.paneState?.spdLogScale, true);
+    assert.equal(pollA.structuredContent.paneState?.detailsExpanded, true);
+    assert.equal(pollA.structuredContent.paneState?.advancedExpanded, false);
     assert.equal(pollA.structuredContent.paneState?.compactFocus, "Focus A");
 
     assert.equal(pollB.structuredContent.boundConversationId, convB);
-    assert.equal(pollB.structuredContent.paneState?.activeTab, "steps");
-    assert.equal(pollB.structuredContent.paneState?.spdLogScale, false);
+    assert.equal(pollB.structuredContent.paneState?.activeTab, "ctx-chart");
+    assert.equal(pollB.structuredContent.paneState?.detailsExpanded, false);
+    assert.equal(pollB.structuredContent.paneState?.advancedExpanded, true);
     assert.equal(pollB.structuredContent.paneState?.compactFocus, "Focus B");
 
     const prefCall = await rpc("tools/call", {

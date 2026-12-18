@@ -42,10 +42,12 @@ function loadAppHtml(): string {
   throw new Error(`Context Pulse UI bundle not found. Checked: ${candidates.join(", ")}`);
 }
 
+const APP_VERSION = typeof __APP_VERSION__ !== "undefined" ? __APP_VERSION__ : "2.1.0";
+
 const server = new Server(
   {
     name: "context-pulse",
-    version: "1.0.0",
+    version: APP_VERSION,
   },
   {
     capabilities: {
@@ -236,7 +238,8 @@ server.setRequestHandler(ListToolsRequestSchema, async () => {
               description: "Per-conversation UI state persisted independently for this window.",
               properties: {
                 activeTab: { type: "string" },
-                spdLogScale: { type: "boolean" },
+                detailsExpanded: { type: "boolean" },
+                advancedExpanded: { type: "boolean" },
                 modelsScope: { type: "string" },
                 modelsMetric: { type: "string" },
                 compactFocus: { type: "string" },

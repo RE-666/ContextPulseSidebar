@@ -8,16 +8,18 @@
 </head>
 <body>
   <div id="app" class="cp-shell">
+    <!-- 1. Initial Loading State -->
     <div id="loading-view" class="cp-loading">
       <div class="cp-spinner"></div>
       <div class="cp-loading-text">正在连接 Context Pulse 实时遥测...</div>
     </div>
 
+    <!-- 2. Unbound Side-Pane Waiting Placeholder -->
     <div id="waiting-bind-view" class="cp-waiting hidden">
       <header class="cp-header">
         <div class="cp-brand">
           <div class="cp-logo" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M2 12h4l3-7 4 14 3-7h6" />
             </svg>
           </div>
@@ -26,7 +28,7 @@
               <span class="cp-title">Context Pulse</span>
               <span class="cp-bind-badge cp-bind-waiting">⏳ 待绑定</span>
             </div>
-            <div class="cp-subtitle">当前侧边栏尚未绑定到具体会话</div>
+            <div class="cp-waiting-sub">当前侧边栏尚未绑定到具体会话</div>
           </div>
         </div>
       </header>
@@ -46,221 +48,129 @@
       </section>
     </div>
 
+    <!-- 3. Main Streamlined View (Shared by Bound Side Pane & Global Plugin Page) -->
     <div id="main-view" class="cp-main hidden">
-      <!-- Header -->
-      <header class="cp-header">
+      <!-- 3A. Single-Line Compact Header -->
+      <header id="main-header" class="cp-header">
         <div class="cp-brand">
-          <div class="cp-logo" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <div id="brand-logo" class="cp-logo" title="Context Pulse v2.1.0" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M2 12h4l3-7 4 14 3-7h6" />
             </svg>
           </div>
-          <div class="cp-title-group">
-            <div class="cp-title-row">
-              <span class="cp-title">Context Pulse</span>
-              <span id="status-badge" class="cp-badge cp-badge-idle">
-                <span class="cp-dot"></span>
-                <span id="status-text">IDLE</span>
-              </span>
-              <button id="multi-model-badge" class="cp-pill-multi hidden" type="button" title="点击查看多模型调用分布"></button>
-            </div>
-            <div id="model-subtitle" class="cp-subtitle">--</div>
+          <div class="cp-header-meta">
+            <span id="brand-title" class="cp-title hidden">Context Pulse</span>
+            <span id="model-name" class="cp-model-name">--</span>
+            <span id="status-badge" class="cp-badge cp-badge-idle">
+              <span class="cp-dot"></span>
+              <span id="status-text">IDLE</span>
+            </span>
+            <button id="multi-model-badge" class="cp-pill-multi hidden" type="button" title="点击查看模型分布"></button>
           </div>
         </div>
 
         <div class="cp-header-controls">
+          <span id="binding-badge" class="cp-bind-badge cp-bind-locked" title="当前窗口绑定状态">🔒 待确认</span>
           <button id="btn-autofollow" class="cp-chip cp-chip-bound hidden" type="button" title="当前为全局跟随模式（点击锁定当前查看会话）">
             🌐 跟随全局
           </button>
-          <button id="btn-pause" class="cp-icon-btn" type="button" title="暂停/恢复实时刷新">
-            <span id="pause-icon">⏸</span>
-          </button>
-          <button id="btn-refresh" class="cp-icon-btn" type="button" title="立即刷新">
+          <button id="btn-refresh" class="cp-icon-btn" type="button" title="立即刷新" aria-label="立即刷新">
             ↻
           </button>
         </div>
       </header>
 
-      <!-- Conversation Picker -->
-      <div class="cp-conv-bar">
-        <span id="binding-badge" class="cp-bind-badge cp-bind-locked" title="当前窗口绑定状态">🔒 独立绑定</span>
-        <div id="conv-title-wrap" class="cp-conv-title-wrap">
-          <div id="conv-readonly" class="cp-conv-readonly" title="点击编辑当前会话显示标题">等待对话启动...</div>
-          <input
-            id="conv-title-input"
-            class="cp-conv-title-input hidden"
-            type="text"
-            maxlength="80"
-            placeholder="输入当前会话标题（留空恢复默认）"
-            aria-label="编辑当前会话显示标题"
-          />
-          <button id="btn-edit-title" class="cp-title-edit-btn" type="button" title="编辑当前会话标题" aria-label="编辑当前会话标题">✎</button>
-        </div>
+      <!-- 3B. Global Conversation Picker (Global View Only) -->
+      <div id="global-conv-bar" class="cp-conv-bar hidden">
+        <span id="global-bind-badge" class="cp-bind-badge cp-bind-global">🌐 全局</span>
         <select id="conv-select" class="cp-select hidden" aria-label="选择对话会话"></select>
       </div>
 
-      <!-- Alert Banner -->
+      <!-- 3C. Threshold Alert Banner -->
       <div id="alert-banner" class="cp-alert hidden" role="status"></div>
 
-      <!-- Top Grid: Context Gauge + Speed Telemetry -->
-      <div class="cp-grid">
-        <!-- Context Window Card -->
-        <section class="cp-card">
-          <div class="cp-card-head">
-            <span class="cp-card-label">上下文窗口 (Context Window)</span>
-            <div style="display:flex;gap:5px;align-items:center;flex-wrap:wrap">
-              <span id="cache-warmth-pill" class="cp-pill-muted">缓存 --</span>
-              <span id="compaction-pill" class="cp-pill-muted">0 次压缩</span>
-            </div>
+      <!-- 3D. Context Core Card (Dynamic Comfort-First Scale) -->
+      <section id="context-card" class="cp-card cp-context-card">
+        <div class="cp-hero-row">
+          <div class="cp-hero-numbers">
+            <span id="ctx-used" class="cp-hero-val">0</span>
+            <span class="cp-hero-sep">/</span>
+            <span id="ctx-limit" class="cp-hero-max">200K</span>
+            <span id="ctx-scale-tag" class="cp-scale-tag">舒适上限</span>
           </div>
-
-          <div class="cp-hero-row">
-            <div class="cp-hero-numbers">
-              <span id="ctx-used" class="cp-hero-val">0</span>
-              <span class="cp-hero-sep">/</span>
-              <span id="ctx-limit" class="cp-hero-max">1.0M</span>
-            </div>
-            <div id="ctx-pct" class="cp-hero-pct">0.0%</div>
-          </div>
-
-          <!-- Multi-segment Bar -->
-          <div class="cp-bar-wrap" title="缓存前缀 / 新增输入 / 本轮输出">
-            <div class="cp-bar-track">
-              <div id="bar-cached" class="cp-seg cp-seg-cached" style="width: 0%"></div>
-              <div id="bar-fresh" class="cp-seg cp-seg-fresh" style="width: 0%"></div>
-              <div id="bar-output" class="cp-seg cp-seg-output" style="width: 0%"></div>
-              <div id="bar-warn-tick" class="cp-warn-tick" style="left: 70%" title="警戒线"></div>
-            </div>
-            <div class="cp-legend">
-              <span><i class="cp-swatch cp-seg-cached"></i>缓存 <b id="leg-cached">0</b></span>
-              <span><i class="cp-swatch cp-seg-fresh"></i>新增 <b id="leg-fresh">0</b></span>
-              <span><i class="cp-swatch cp-seg-output"></i>输出 <b id="leg-output">0</b></span>
-              <span><i class="cp-swatch cp-seg-rem"></i>剩余 <b id="leg-rem">0</b></span>
-            </div>
-          </div>
-
-          <!-- Context Sub-KPIs -->
-          <div class="cp-subkpis">
-            <div class="cp-subkpi">
-              <span class="cp-sub-label">缓存命中率</span>
-              <span id="kpi-cache-hit" class="cp-sub-val">--</span>
-            </div>
-            <div class="cp-subkpi">
-              <span class="cp-sub-label">单步均值增长</span>
-              <span id="kpi-growth" class="cp-sub-val">--</span>
-            </div>
-            <div class="cp-subkpi">
-              <span class="cp-sub-label">预计剩余步数</span>
-              <span id="kpi-turns-left" class="cp-sub-val">--</span>
-            </div>
-          </div>
-
-          <!-- Limit Switcher -->
-          <div class="cp-cap-row">
-            <span class="cp-cap-label">上限预设:</span>
-            <div class="cp-cap-pills" id="cap-pills">
-              <button type="button" class="cp-cap-btn" data-cap="auto">Auto</button>
-              <button type="button" class="cp-cap-btn" data-cap="128000">128K</button>
-              <button type="button" class="cp-cap-btn" data-cap="200000">200K</button>
-              <button type="button" class="cp-cap-btn" data-cap="400000">400K</button>
-              <button type="button" class="cp-cap-btn" data-cap="1000000">1M</button>
-              <button type="button" class="cp-cap-btn" data-cap="2000000">2M</button>
-            </div>
-          </div>
-        </section>
-
-        <!-- Token Speed & Throughput Card -->
-        <section class="cp-card">
-          <div class="cp-card-head">
-            <span class="cp-card-label">Token 速率与延迟 (Speed Telemetry)</span>
-            <span id="precision-badge" class="cp-pill-muted">等待采样</span>
-          </div>
-
-          <div class="cp-kpi-grid">
-            <div class="cp-kpi-tile">
-              <div class="cp-tile-label">实时输出速度</div>
-              <div class="cp-tile-main">
-                <span id="spd-current" class="cp-tile-val">--</span>
-                <span class="cp-tile-unit">tok/s</span>
-              </div>
-              <div id="spd-delta" class="cp-tile-sub">暂无样本</div>
-            </div>
-
-            <div class="cp-kpi-tile">
-              <div class="cp-tile-label">平均 / 峰值速率</div>
-              <div class="cp-tile-main">
-                <span id="spd-avg" class="cp-tile-val">--</span>
-                <span class="cp-tile-unit">/ <b id="spd-peak">--</b></span>
-              </div>
-              <div id="spd-throughput" class="cp-tile-sub">总吞吐 --</div>
-            </div>
-
-            <div class="cp-kpi-tile">
-              <div class="cp-tile-label">最近生成耗时</div>
-              <div class="cp-tile-main">
-                <span id="spd-latency" class="cp-tile-val">--</span>
-                <span id="spd-latency-unit" class="cp-tile-unit">ms</span>
-              </div>
-              <div id="spd-avg-latency" class="cp-tile-sub">平均延迟 --</div>
-            </div>
-
-            <div class="cp-kpi-tile">
-              <div class="cp-tile-label">会话产出与等效费用</div>
-              <div class="cp-tile-main">
-                <span id="tot-output" class="cp-tile-val">--</span>
-                <span class="cp-tile-unit">tok</span>
-              </div>
-              <div id="tot-calls" class="cp-tile-sub">0 次调用 · $0.000</div>
-            </div>
-          </div>
-        </section>
-      </div>
-
-      <!-- Compact & Handoff Action Bar -->
-      <section class="cp-card cp-compact-card">
-        <div class="cp-card-head">
-          <span class="cp-card-label">上下文压缩与接力</span>
-          <span id="cap-capability-note" class="cp-pill-muted">检查宿主能力中</span>
+          <div id="ctx-pct" class="cp-hero-pct">0.0%</div>
         </div>
 
-        <div class="cp-compact-row">
-          <input
-            id="compact-focus"
-            class="cp-input"
-            type="text"
-            placeholder="压缩/接力保留重点（可选，例如：保留 API 修改和报错堆栈）"
-          />
+        <div id="ctx-bar-track" class="cp-bar-track">
+          <div id="bar-used" class="cp-bar-fill" style="width: 0%"></div>
+          <div id="bar-comfort-tick" class="cp-comfort-tick hidden" style="left: 39%" title="推荐舒适上限"></div>
+          <div id="bar-warn-tick" class="cp-warn-tick" style="left: 70%" title="警戒线"></div>
         </div>
 
-        <div class="cp-preset-row" id="compact-presets">
-          <button type="button" class="cp-cap-btn" data-preset="保留当前修改的文件路径、关键决策和待办事项">保留改动与待办</button>
-          <button type="button" class="cp-cap-btn" data-preset="保留报错堆栈、测试结果与最终方案，精简探索过程">保留报错与结论</button>
-          <button type="button" class="cp-cap-btn" data-preset="清理冗余命令输出与工具日志，仅保留架构约定">清理日志仅留架构</button>
+        <div id="ctx-meta-strip" class="cp-meta-strip">
+          <span>缓存命中 <b id="meta-cache-hit">--</b></span>
+          <span class="cp-meta-dot" aria-hidden="true">·</span>
+          <span id="meta-compactions">0 次压缩</span>
+          <span class="cp-meta-dot" aria-hidden="true">·</span>
+          <span id="meta-latency">等待采样</span>
         </div>
+      </section>
 
+      <!-- 3E. Compact & Handoff Action Card -->
+      <section id="action-card" class="cp-card cp-action-card">
         <div class="cp-actions">
-          <button id="btn-handoff-new" class="cp-btn cp-btn-primary" type="button" title="本地提炼当前会话检查点摘要并自动开启新对话清零上下文">
-            ✨ 一键摘要接力（开新对话）
+          <button id="btn-handoff-new" class="cp-btn cp-btn-primary" type="button" title="本地提炼检查点摘要并开启新对话清零上下文">
+            ✨ 一键摘要接力
           </button>
           <button id="btn-copy-compact" class="cp-btn cp-btn-outline" type="button" title="复制 /compact 指令，粘贴到聊天输入框回车触发原生压缩">
-            📋 复制 /compact 原生压缩
+            📋 复制 /compact
           </button>
-          <button id="btn-preview-handoff" class="cp-btn cp-btn-secondary" type="button" title="预览或手动复制生成的接力摘要">
-            👁 预览摘要
-          </button>
-          <button id="btn-attach-diag" class="cp-btn cp-btn-secondary hidden" type="button">
-            📎 附加诊断
+          <button id="btn-toggle-advanced" class="cp-btn cp-btn-ghost" type="button" aria-expanded="false" aria-controls="advanced-panel">
+            选项 ▾
           </button>
         </div>
 
-        <div id="compact-mode-hint" class="cp-mode-hint">
-          方式 1：<b>一键摘要接力</b> 自动提炼检查点并开启全新低占用对话；方式 2：<b>复制 /compact</b> 后在聊天框 <kbd>Ctrl+V</kbd> 回车触发原生压缩。
+        <!-- Collapsible Advanced Options -->
+        <div id="advanced-panel" class="cp-advanced-panel hidden">
+          <div class="cp-compact-row">
+            <input
+              id="compact-focus"
+              class="cp-input"
+              type="text"
+              placeholder="保留重点（可选，例如：保留 API 修改和报错堆栈）"
+            />
+          </div>
+
+          <div class="cp-preset-row" id="compact-presets">
+            <button type="button" class="cp-cap-btn" data-preset="保留当前修改的文件路径、关键决策和待办事项">保留改动与待办</button>
+            <button type="button" class="cp-cap-btn" data-preset="保留报错堆栈、测试结果与最终方案，精简探索过程">保留报错与结论</button>
+            <button type="button" class="cp-cap-btn" data-preset="清理冗余命令输出与工具日志，仅保留架构约定">清理日志仅留架构</button>
+          </div>
+
+          <div class="cp-adv-subrow">
+            <button id="btn-preview-handoff" class="cp-btn cp-btn-secondary cp-btn-sm" type="button" title="预览或手动复制生成的接力摘要">
+              👁 预览摘要
+            </button>
+            <div class="cp-cap-group">
+              <span class="cp-cap-label">上限:</span>
+              <div class="cp-cap-pills" id="cap-pills">
+                <button type="button" class="cp-cap-btn" data-cap="auto">Auto</button>
+                <button type="button" class="cp-cap-btn" data-cap="128000">128K</button>
+                <button type="button" class="cp-cap-btn" data-cap="200000">200K</button>
+                <button type="button" class="cp-cap-btn" data-cap="400000">400K</button>
+                <button type="button" class="cp-cap-btn" data-cap="512000">512K</button>
+                <button type="button" class="cp-cap-btn" data-cap="1000000">1M</button>
+                <button type="button" class="cp-cap-btn" data-cap="2000000">2M</button>
+              </div>
+            </div>
+          </div>
         </div>
 
+        <!-- Handoff Preview Box -->
         <div id="handoff-preview-box" class="cp-handoff-preview hidden">
           <div class="cp-handoff-head">
             <span id="handoff-stats" class="cp-handoff-stats">接力摘要预览</span>
-            <div style="display:flex;gap:5px">
+            <div class="cp-handoff-btns">
               <button id="btn-copy-handoff" class="cp-cap-btn" type="button">📋 复制摘要</button>
               <button id="btn-close-handoff" class="cp-cap-btn" type="button">收起</button>
             </div>
@@ -269,65 +179,73 @@
         </div>
       </section>
 
-      <!-- Analytics Tabs -->
-      <section class="cp-card cp-tabs-card">
-        <nav class="cp-tabs" role="tablist">
-          <button type="button" role="tab" class="cp-tab active" data-tab="ctx-chart">上下文趋势</button>
-          <button type="button" role="tab" class="cp-tab" data-tab="spd-chart">Token 速度</button>
-          <button type="button" role="tab" class="cp-tab" data-tab="models">模型协作 <span id="tab-models-count" class="cp-tab-badge hidden"></span></button>
-          <button type="button" role="tab" class="cp-tab" data-tab="steps">调用明细</button>
-          <button id="tab-btn-sessions" type="button" role="tab" class="cp-tab hidden" data-tab="sessions">全部会话</button>
-        </nav>
+      <!-- 3F. Collapsible Analytics & Step Delta Drawer -->
+      <section id="details-card" class="cp-card cp-details-card">
+        <button id="btn-toggle-details" class="cp-details-toggle" type="button" aria-expanded="false" aria-controls="details-body">
+          <span class="cp-details-summary">
+            <span class="cp-card-label">详情 · 趋势 / 步骤增量</span>
+            <span id="details-step-count" class="cp-pill-muted">0 步</span>
+            <span id="details-model-pill" class="cp-pill-muted hidden"></span>
+          </span>
+          <span id="details-chevron" class="cp-chevron">▾</span>
+        </button>
 
-        <div id="tab-ctx-chart" class="cp-tab-panel active">
-          <div id="svg-ctx-wrap" class="cp-chart-box"></div>
-        </div>
+        <div id="details-body" class="cp-details-body hidden">
+          <nav class="cp-tabs" role="tablist">
+            <button type="button" role="tab" class="cp-tab active" data-tab="ctx-chart">上下文趋势</button>
+            <button type="button" role="tab" class="cp-tab" data-tab="steps">步骤增量</button>
+            <button id="tab-btn-models" type="button" role="tab" class="cp-tab hidden" data-tab="models">模型分布 <span id="tab-models-count" class="cp-tab-badge hidden"></span></button>
+            <button id="tab-btn-sessions" type="button" role="tab" class="cp-tab hidden" data-tab="sessions">全部会话</button>
+          </nav>
 
-        <div id="tab-spd-chart" class="cp-tab-panel">
-          <div id="svg-spd-wrap" class="cp-chart-box"></div>
-        </div>
-
-        <div id="tab-models" class="cp-tab-panel">
-          <div id="models-panel-body"></div>
-        </div>
-
-        <div id="tab-steps" class="cp-tab-panel">
-          <div class="cp-table-wrap">
-            <table class="cp-table">
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th>模型</th>
-                  <th>时间</th>
-                  <th>上下文</th>
-                  <th>缓存率</th>
-                  <th>输出</th>
-                  <th>耗时</th>
-                  <th>tok/s</th>
-                </tr>
-              </thead>
-              <tbody id="steps-tbody"></tbody>
-            </table>
+          <div id="tab-ctx-chart" class="cp-tab-panel active">
+            <div id="svg-ctx-wrap" class="cp-chart-box"></div>
           </div>
-        </div>
 
-        <div id="tab-sessions" class="cp-tab-panel">
-          <div class="cp-table-wrap">
-            <table class="cp-table">
-              <thead>
-                <tr>
-                  <th>会话</th>
-                  <th>模型</th>
-                  <th>上下文</th>
-                  <th>速率</th>
-                  <th>状态</th>
-                </tr>
-              </thead>
-              <tbody id="sessions-tbody"></tbody>
-            </table>
+          <div id="tab-steps" class="cp-tab-panel">
+            <div class="cp-table-wrap">
+              <table class="cp-table">
+                <thead>
+                  <tr>
+                    <th>#</th>
+                    <th>上下文</th>
+                    <th>增量</th>
+                    <th>缓存</th>
+                    <th>耗时</th>
+                  </tr>
+                </thead>
+                <tbody id="steps-tbody"></tbody>
+              </table>
+            </div>
+          </div>
+
+          <div id="tab-models" class="cp-tab-panel">
+            <div id="models-panel-body"></div>
+          </div>
+
+          <div id="tab-sessions" class="cp-tab-panel">
+            <div class="cp-table-wrap">
+              <table class="cp-table">
+                <thead>
+                  <tr>
+                    <th>会话</th>
+                    <th>模型</th>
+                    <th>上下文</th>
+                    <th>状态</th>
+                  </tr>
+                </thead>
+                <tbody id="sessions-tbody"></tbody>
+              </table>
+            </div>
           </div>
         </div>
       </section>
+
+      <!-- 3G. Minimal Version Footer -->
+      <footer class="cp-footer">
+        <span id="footer-version">Context Pulse v2.1.0</span>
+        <span id="footer-hint">全局总览见左侧插件</span>
+      </footer>
     </div>
 
     <div id="toast" class="cp-toast hidden" role="status"></div>

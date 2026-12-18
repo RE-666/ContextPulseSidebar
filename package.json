@@ -1,6 +1,6 @@
 {
   "name": "antigravity-context-pulse",
-  "version": "1.0.0",
+  "version": "2.1.0",
   "description": "Real-time Antigravity context window monitor, token speed telemetry, and one-click /compact MCP App plugin.",
   "type": "module",
   "scripts": {

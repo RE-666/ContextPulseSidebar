@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 
@@ -61,16 +69,21 @@ export interface PendingBindState {
 
 export const PENDING_BIND_TTL_MS = 8000;
 
+export const PREFS_SCHEMA_VERSION = 2;
+
 export interface ConversationPaneState {
-  activeTab?: "ctx-chart" | "spd-chart" | "models" | "steps" | "sessions";
+  activeTab?: "ctx-chart" | "steps" | "models" | "sessions";
+  detailsExpanded?: boolean;
+  advancedExpanded?: boolean;
   spdLogScale?: boolean;
   modelsScope?: "conversation" | "global";
-  modelsMetric?: "calls" | "output" | "cost";
+  modelsMetric?: "calls" | "output";
   compactFocus?: string;
   updatedAtMs: number;
 }
 
 export interface ContextPulsePrefs {
+  schemaVersion: number;
   globalContextLimit: number | null; // null = auto by model
   perConversationLimit: Record<string, number>;
   perConversationPaneState: Record<string, ConversationPaneState>;
@@ -90,6 +103,7 @@ export interface InvocationRecord {
   promptTokens: number; // inputTokens + cacheReadTokens
   outputTokens: number;
   totalContextAfter: number; // promptTokens + outputTokens
+  deltaContextTokens: number;
   cacheHitRatePct: number;
   toolCallCount: number;
   thinkingChars: number;
@@ -191,12 +205,16 @@ export interface MetricsSnapshot {
     projectedNextContext: number;
     contextLimit: number;
     limitSource: "auto" | "custom-conv" | "custom-global";
+    scaleMode: "comfort" | "hard" | "custom";
+    effectiveLimit: number;
+    effectiveUsagePct: number;
+    comfortMarkerPct: number | null;
     usagePct: number;
     remainingTokens: number;
     cacheHitRatePct: number;
     cacheWarmth: "warm" | "cooling" | "cold" | "none";
     idleSeconds: number;
-    fullnessLabel: "空间充裕" | "接近舒适上限" | "建议压缩" | "即将满载";
+    fullnessLabel: "空间充裕" | "接近舒适上限" | "建议压缩" | "超出舒适区" | "即将满载";
     empiricalCompactAt: number | null;
     avgTurnGrowthTokens: number;
     estimatedTurnsLeft: number | null;
@@ -233,6 +251,7 @@ export interface MetricsSnapshot {
 }
 
 const DEFAULT_PREFS: ContextPulsePrefs = {
+  schemaVersion: PREFS_SCHEMA_VERSION,
   globalContextLimit: null,
   perConversationLimit: {},
   perConversationPaneState: {},
@@ -288,22 +307,16 @@ export function resolveModelInfo(modelId: string | undefined | null): ModelInfo 
   }
 
   // Gemini 4 / 3 / 2.5 / 2.0 / 1.5 families
-  if (lower.includes("gemini-4-neon-high")) {
-    return {
-      id: raw,
-      label: "Gemini 4 Neon (High)",
-      defaultContextLimit: 1_000_000,
-      softCompactTokens: 200_000,
-      pricingPer1M: { input: 2.0, cacheRead: 0.2, output: 12.0 },
-    };
-  }
   if (lower.includes("gemini-4-neon")) {
+    const isHighTier = lower.includes("high");
     return {
       id: raw,
-      label: "Gemini 4 Neon",
-      defaultContextLimit: 1_000_000,
+      label: formatModelLabel(raw),
+      defaultContextLimit: 512_000,
       softCompactTokens: 200_000,
-      pricingPer1M: { input: 1.25, cacheRead: 0.125, output: 10.0 },
+      pricingPer1M: isHighTier
+        ? { input: 2.0, cacheRead: 0.2, output: 12.0 }
+        : { input: 1.25, cacheRead: 0.125, output: 10.0 },
     };
   }
   if (lower.includes("gemini-1.5-pro") || lower.includes("gemini-2m")) {
@@ -414,8 +427,12 @@ function formatModelLabel(raw: string): string {
   const parts = normalized.split(/[-_]+/).filter(Boolean);
   let effort = "";
   const last = parts[parts.length - 1]?.toLowerCase();
-  if (parts.length > 1 && (last === "high" || last === "low" || last === "medium" || last === "max")) {
-    effort = ` (${last.charAt(0).toUpperCase()}${last.slice(1)})`;
+  if (
+    parts.length > 1 &&
+    (last === "high" || last === "low" || last === "medium" || last === "max" || last === "xhigh")
+  ) {
+    effort =
+      last === "xhigh" ? " (XHigh)" : ` (${last.charAt(0).toUpperCase()}${last.slice(1)})`;
     parts.pop();
   }
   return (
@@ -857,6 +874,10 @@ export function parseTranscript(
       totalOutput += outputTokens;
       totalToolCalls += toolCallCount;
 
+      const prevTotalAfter =
+        invocations.length > 0 ? invocations[invocations.length - 1].totalContextAfter : 0;
+      const deltaContextTokens = totalContextAfter - prevTotalAfter;
+
       invocations.push({
         stepIndex: typeof s.step_index === "number" ? s.step_index : i,
         timestampMs: ts || mtime,
@@ -867,6 +888,7 @@ export function parseTranscript(
         promptTokens,
         outputTokens,
         totalContextAfter,
+        deltaContextTokens,
         cacheHitRatePct,
         toolCallCount,
         thinkingChars,
@@ -1024,9 +1046,9 @@ export function markPendingBindDispatched(
   writeFileSync(join(pluginDataDir, "pending_bind.json"), JSON.stringify(next, null, 2), "utf-8");
 }
 
-const VALID_TABS = new Set(["ctx-chart", "spd-chart", "models", "steps", "sessions"]);
+const VALID_TABS = new Set(["ctx-chart", "steps", "models", "sessions"]);
 const VALID_MODELS_SCOPES = new Set(["conversation", "global"]);
-const VALID_MODELS_METRICS = new Set(["calls", "output", "cost"]);
+const VALID_MODELS_METRICS = new Set(["calls", "output"]);
 
 export function sanitizePaneState(raw: unknown): ConversationPaneState | null {
   if (!raw || typeof raw !== "object") return null;
@@ -1037,17 +1059,28 @@ export function sanitizePaneState(raw: unknown): ConversationPaneState | null {
         ? obj.updatedAtMs
         : Date.now(),
   };
-  if (typeof obj.activeTab === "string" && VALID_TABS.has(obj.activeTab)) {
-    out.activeTab = obj.activeTab as ConversationPaneState["activeTab"];
+  if (typeof obj.activeTab === "string") {
+    if (obj.activeTab === "spd-chart") {
+      out.activeTab = "ctx-chart";
+    } else if (VALID_TABS.has(obj.activeTab)) {
+      out.activeTab = obj.activeTab as ConversationPaneState["activeTab"];
+    }
   }
-  if (typeof obj.spdLogScale === "boolean") {
-    out.spdLogScale = obj.spdLogScale;
+  if (typeof obj.detailsExpanded === "boolean") {
+    out.detailsExpanded = obj.detailsExpanded;
+  }
+  if (typeof obj.advancedExpanded === "boolean") {
+    out.advancedExpanded = obj.advancedExpanded;
   }
   if (typeof obj.modelsScope === "string" && VALID_MODELS_SCOPES.has(obj.modelsScope)) {
     out.modelsScope = obj.modelsScope as ConversationPaneState["modelsScope"];
   }
-  if (typeof obj.modelsMetric === "string" && VALID_MODELS_METRICS.has(obj.modelsMetric)) {
-    out.modelsMetric = obj.modelsMetric as ConversationPaneState["modelsMetric"];
+  if (typeof obj.modelsMetric === "string") {
+    if (obj.modelsMetric === "cost") {
+      out.modelsMetric = "calls";
+    } else if (VALID_MODELS_METRICS.has(obj.modelsMetric)) {
+      out.modelsMetric = obj.modelsMetric as ConversationPaneState["modelsMetric"];
+    }
   }
   if (typeof obj.compactFocus === "string") {
     out.compactFocus = obj.compactFocus.slice(0, 500);
@@ -1089,6 +1122,10 @@ export function loadPrefs(pluginDataDir: string): ContextPulsePrefs {
       }
     }
     return {
+      schemaVersion:
+        typeof raw.schemaVersion === "number" && raw.schemaVersion >= PREFS_SCHEMA_VERSION
+          ? raw.schemaVersion
+          : PREFS_SCHEMA_VERSION,
       globalContextLimit:
         typeof raw.globalContextLimit === "number" && raw.globalContextLimit > 0
           ? raw.globalContextLimit
@@ -1126,6 +1163,23 @@ export function loadPrefs(pluginDataDir: string): ContextPulsePrefs {
 
 export function savePrefs(pluginDataDir: string, prefs: ContextPulsePrefs): void {
   mkdirSync(pluginDataDir, { recursive: true });
+  const filePath = join(pluginDataDir, "prefs.json");
+  if (existsSync(filePath)) {
+    let needsMigrationBackup = false;
+    try {
+      const existing = JSON.parse(readFileSync(filePath, "utf-8")) as { schemaVersion?: unknown };
+      if (typeof existing?.schemaVersion !== "number" || existing.schemaVersion < PREFS_SCHEMA_VERSION) {
+        needsMigrationBackup = true;
+      }
+    } catch {
+      needsMigrationBackup = true;
+    }
+    if (needsMigrationBackup) {
+      const backupsDir = join(pluginDataDir, "backups");
+      mkdirSync(backupsDir, { recursive: true });
+      copyFileSync(filePath, join(backupsDir, `prefs-v1-${Date.now()}.json`));
+    }
+  }
   const paneEntries = Object.entries(prefs.perConversationPaneState || {});
   if (paneEntries.length > 100) {
     paneEntries.sort((a, b) => (b[1]?.updatedAtMs || 0) - (a[1]?.updatedAtMs || 0));
@@ -1135,8 +1189,11 @@ export function savePrefs(pluginDataDir: string, prefs: ContextPulsePrefs): void
   if (titleEntries.length > 200) {
     prefs.perConversationTitle = Object.fromEntries(titleEntries.slice(-200));
   }
-  const filePath = join(pluginDataDir, "prefs.json");
-  writeFileSync(filePath, JSON.stringify(prefs, null, 2), "utf-8");
+  const toWrite: ContextPulsePrefs = {
+    ...prefs,
+    schemaVersion: PREFS_SCHEMA_VERSION,
+  };
+  writeFileSync(filePath, JSON.stringify(toWrite, null, 2), "utf-8");
 }
 
 function resolveLimitForConversation(
@@ -1607,10 +1664,66 @@ export function getMetricsSnapshot(options?: {
       ? Math.round(empiricalPeaks.reduce((a, b) => a + b, 0) / empiricalPeaks.length)
       : null;
 
-  let fullnessLabel: "空间充裕" | "接近舒适上限" | "建议压缩" | "即将满载" = "空间充裕";
-  if (usagePct >= prefs.criticalThresholdPct) fullnessLabel = "即将满载";
-  else if (usagePct >= prefs.warnThresholdPct) fullnessLabel = "建议压缩";
-  else if (projectedNextContext >= modelInfo.softCompactTokens) fullnessLabel = "接近舒适上限";
+  const comfortLimit = Math.min(modelInfo.softCompactTokens, contextLimit);
+  let scaleMode: "comfort" | "hard" | "custom" = "custom";
+  let effectiveLimit = contextLimit;
+  let comfortMarkerPct: number | null = null;
+  let fullnessLabel: "空间充裕" | "接近舒适上限" | "建议压缩" | "超出舒适区" | "即将满载" =
+    "空间充裕";
+  let alertLevel: "ok" | "warn" | "critical" = "ok";
+  let alertMessage: string | null = null;
+
+  if (limitSource !== "auto") {
+    scaleMode = "custom";
+    effectiveLimit = contextLimit;
+    comfortMarkerPct = null;
+  } else if (projectedNextContext <= comfortLimit) {
+    scaleMode = "comfort";
+    effectiveLimit = comfortLimit;
+    comfortMarkerPct = null;
+  } else {
+    scaleMode = "hard";
+    effectiveLimit = contextLimit;
+    comfortMarkerPct =
+      contextLimit > 0 ? Math.round((comfortLimit / contextLimit) * 1000) / 10 : null;
+  }
+
+  const effectiveUsagePct =
+    effectiveLimit > 0
+      ? Math.min(100, Math.round((projectedNextContext / effectiveLimit) * 1000) / 10)
+      : 0;
+
+  if (scaleMode === "custom") {
+    if (effectiveUsagePct >= prefs.criticalThresholdPct) {
+      fullnessLabel = "即将满载";
+      alertLevel = "critical";
+      alertMessage = `上下文使用率已达 ${effectiveUsagePct.toFixed(1)}%（≥${prefs.criticalThresholdPct}%），建议立即压缩或开启新对话接力。`;
+    } else if (effectiveUsagePct >= prefs.warnThresholdPct) {
+      fullnessLabel = "建议压缩";
+      alertLevel = "warn";
+      alertMessage = `上下文使用率 ${effectiveUsagePct.toFixed(1)}%（已超过 ${prefs.warnThresholdPct}% 警戒线），可适时执行 /compact 保持响应速度。`;
+    }
+  } else if (scaleMode === "comfort") {
+    if (effectiveUsagePct >= 85) {
+      fullnessLabel = "建议压缩";
+      alertLevel = "warn";
+      alertMessage = `舒适区占用已达 ${effectiveUsagePct.toFixed(1)}%（${formatCompactNumber(projectedNextContext)} / ${formatCompactNumber(comfortLimit)}），建议适时压缩或开启新对话接力。`;
+    } else if (effectiveUsagePct >= 70) {
+      fullnessLabel = "接近舒适上限";
+      alertLevel = "warn";
+      alertMessage = `接近 ${formatCompactNumber(comfortLimit)} 舒适上限（${effectiveUsagePct.toFixed(1)}%），可适时执行 /compact 保持推理速度。`;
+    }
+  } else {
+    if (effectiveUsagePct >= prefs.criticalThresholdPct) {
+      fullnessLabel = "即将满载";
+      alertLevel = "critical";
+      alertMessage = `上下文使用率已达 ${effectiveUsagePct.toFixed(1)}%（≥${prefs.criticalThresholdPct}% 硬上限警戒线），建议立即压缩或开启新对话接力。`;
+    } else {
+      fullnessLabel = "超出舒适区";
+      alertLevel = "warn";
+      alertMessage = `已超出 ${formatCompactNumber(comfortLimit)} 舒适上限（当前占硬上限 ${effectiveUsagePct.toFixed(1)}%），建议尽早压缩冗余历史以降低延迟。`;
+    }
+  }
 
   // Equivalent API cost & cache savings calculation (summed per invocation model)
   let estimatedCostUsd = 0;
@@ -1641,20 +1754,6 @@ export function getMetricsSnapshot(options?: {
   }
   const estimatedTurnsLeft =
     avgTurnGrowthTokens > 0 ? Math.max(0, Math.floor(remainingTokens / avgTurnGrowthTokens)) : null;
-
-  let alertLevel: "ok" | "warn" | "critical" = "ok";
-  let alertMessage: string | null = null;
-  if (usagePct >= prefs.criticalThresholdPct) {
-    alertLevel = "critical";
-    alertMessage = `上下文使用率已达 ${usagePct.toFixed(1)}%（≥${prefs.criticalThresholdPct}%），建议立即点击下方“一键压缩上下文”。`;
-  } else if (usagePct >= prefs.warnThresholdPct || projectedNextContext >= modelInfo.softCompactTokens) {
-    alertLevel = "warn";
-    if (usagePct >= prefs.warnThresholdPct) {
-      alertMessage = `上下文使用率 ${usagePct.toFixed(1)}%（已超过 ${prefs.warnThresholdPct}% 警戒线），可适时执行 /compact 保持响应速度。`;
-    } else {
-      alertMessage = `当前上下文已达 ${formatCompactNumber(projectedNextContext)} tokens（超过推荐长对话舒适区 ${formatCompactNumber(modelInfo.softCompactTokens)}），建议压缩冗余历史以降低延迟。`;
-    }
-  }
 
   // Speed computations
   const speedSamples = enrichedInvocations.filter((x) => x.tps !== null && x.durationMs !== null);
@@ -1771,6 +1870,10 @@ export function getMetricsSnapshot(options?: {
       projectedNextContext,
       contextLimit,
       limitSource,
+      scaleMode,
+      effectiveLimit,
+      effectiveUsagePct,
+      comfortMarkerPct,
       usagePct,
       remainingTokens,
       cacheHitRatePct,
@@ -1829,37 +1932,40 @@ export function formatSummaryMarkdown(snapshot: MetricsSnapshot): string {
     return "Context Pulse: 暂未检测到活动对话的 transcript 数据。";
   }
 
+  const scaleDesc =
+    ctx.scaleMode === "comfort"
+      ? `舒适上限 ${formatCompactNumber(ctx.effectiveLimit)} · 硬上限 ${formatCompactNumber(ctx.contextLimit)}`
+      : ctx.scaleMode === "hard"
+        ? `硬上限 ${formatCompactNumber(ctx.contextLimit)} (已超 ${formatCompactNumber(ctx.softCompactTokens)} 舒适区)`
+        : `自定义上限 ${formatCompactNumber(ctx.contextLimit)}`;
+
   const lines = [
     `### Context Pulse 实时状态 — ${conv.title}`,
     `- **当前模型**: ${conv.modelLabel} (\`${conv.model}\`) | 状态: ${conv.status} (${ctx.fullnessLabel})`,
-    `- **上下文占用**: ${ctx.projectedNextContext.toLocaleString()} / ${ctx.contextLimit.toLocaleString()} tokens (**${ctx.usagePct.toFixed(1)}%**)`,
-    `  - 缓存前缀 (Cache Read): ${ctx.cachedTokens.toLocaleString()} (${ctx.cacheHitRatePct.toFixed(1)}% 命中率 · 缓存状态: ${ctx.cacheWarmth})`,
-    `  - 新增输入 (Fresh Input): ${ctx.freshInputTokens.toLocaleString()}`,
-    `  - 上轮输出 (Output): ${ctx.lastOutputTokens.toLocaleString()}`,
-    `  - 剩余空间: ${ctx.remainingTokens.toLocaleString()} tokens${ctx.estimatedTurnsLeft !== null ? ` (预计约 ${ctx.estimatedTurnsLeft} 轮)` : ""}`,
+    `- **上下文占用**: ${ctx.projectedNextContext.toLocaleString()} / ${ctx.effectiveLimit.toLocaleString()} tokens (**${ctx.effectiveUsagePct.toFixed(1)}%**, ${scaleDesc})`,
+    `  - 缓存命中率: **${ctx.cacheHitRatePct.toFixed(1)}%** (${ctx.cachedTokens.toLocaleString()} cached / ${ctx.freshInputTokens.toLocaleString()} fresh)`,
+    `  - 剩余硬空间: ${ctx.remainingTokens.toLocaleString()} tokens | 已压缩 ${ctx.compactionCount} 次`,
   ];
 
-  if (spd && spd.currentTps !== null) {
-    lines.push(
-      `- **Token 速度**: 最新 **${spd.currentTps} tok/s** (${spd.currentPrecision === "hook" ? "Hook 毫秒实测" : "Transcript 估算"}) | 平均 ${spd.avgTps ?? "-"} tok/s | 峰值 ${spd.peakTps ?? "-"} tok/s | 上次耗时 ${spd.lastLatencyMs ?? "-"} ms`,
-    );
+  if (spd && spd.lastLatencyMs !== null) {
+    const latText =
+      spd.lastLatencyMs >= 1000
+        ? `${(spd.lastLatencyMs / 1000).toFixed(2)}s`
+        : `${spd.lastLatencyMs}ms`;
+    const tpsText = spd.currentTps !== null ? ` (~${spd.currentTps} tok/s)` : "";
+    lines.push(`- **最近耗时**: ${latText}${tpsText} · 累计调用 ${tot.invocationCount} 次`);
   } else {
-    lines.push(`- **Token 速度**: 等待下一次带耗时遥测的生成完成即可计算精确 tok/s`);
+    lines.push(`- **调用统计**: 累计调用 ${tot.invocationCount} 次`);
   }
-
-  lines.push(
-    `- **累计消耗 & 等效成本**: Output ${tot.totalOutput.toLocaleString()} | Fresh Input ${tot.totalUncachedInput.toLocaleString()} | Cache Read ${tot.totalCacheRead.toLocaleString()} | 约 $${tot.estimatedCostUsd.toFixed(4)} (缓存省 $${tot.cacheSavingsUsd.toFixed(4)}) | 调用 ${tot.invocationCount} 次 | 已压缩 ${ctx.compactionCount} 次`,
-  );
 
   if (snapshot.models && snapshot.models.distinctModels > 1) {
     lines.push(
       `- **多模型协作分布** (${snapshot.models.distinctModels} 个模型, 切换 ${snapshot.models.switchCount} 次${snapshot.models.subagents.length > 0 ? `, 关联 ${snapshot.models.subagents.length} 个子代理` : ""}):`,
     );
     for (const m of snapshot.models.conversation) {
-      const tpsTxt = m.avgTps !== null ? `, 均速 ${m.avgTps} tok/s` : "";
       const subTxt = m.subagentCalls > 0 ? ` (主 ${m.mainCalls} / 子 ${m.subagentCalls})` : "";
       lines.push(
-        `  - ${m.label}: **${m.calls} 次** (${m.callsPct}%)${subTxt} | 输出 ${m.outputTokens.toLocaleString()} tok${tpsTxt} | ~$${m.costUsd.toFixed(4)}`,
+        `  - ${m.label}: **${m.calls} 次** (${m.callsPct}%)${subTxt} | 输出 ${m.outputTokens.toLocaleString()} tok`,
       );
     }
   }

@@ -6,6 +6,11 @@ import * as esbuild from "esbuild";
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const rootDir = join(__dirname, "..");
 const distDir = join(rootDir, "dist");
+const pkg = JSON.parse(readFileSync(join(rootDir, "package.json"), "utf-8"));
+const appVersion = typeof pkg.version === "string" && pkg.version.trim() ? pkg.version.trim() : "2.1.0";
+const define = {
+  __APP_VERSION__: JSON.stringify(appVersion),
+};
 
 mkdirSync(distDir, { recursive: true });
 
@@ -17,6 +22,7 @@ await esbuild.build({
   platform: "node",
   target: "node20",
   format: "esm",
+  define,
   banner: {
     js: 'import { createRequire } from "node:module"; const require = createRequire(import.meta.url);',
   },
@@ -32,6 +38,7 @@ await esbuild.build({
   platform: "node",
   target: "node20",
   format: "esm",
+  define,
   minify: true,
   sourcemap: false,
 });
@@ -43,6 +50,7 @@ const uiResult = await esbuild.build({
   platform: "browser",
   target: ["es2022"],
   format: "iife",
+  define,
   write: false,
   minify: true,
 });
@@ -57,4 +65,4 @@ const singleFileHtml = htmlTemplate
 
 writeFileSync(join(distDir, "app.html"), singleFileHtml, "utf-8");
 
-console.log("[build] Built dist/server.mjs, dist/hook.mjs, dist/app.html");
+console.log(`[build] Built dist/server.mjs, dist/hook.mjs, dist/app.html (v${appVersion})`);

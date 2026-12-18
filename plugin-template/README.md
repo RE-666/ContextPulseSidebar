@@ -1,13 +1,13 @@
-# Context Pulse (Antigravity Plugin)
+# Context Pulse (Antigravity Plugin) v2.1.0
 
-Real-time context window monitor, token generation speed telemetry (`tok/s`), and one-click `/compact` controller for Google Antigravity.
+Streamlined real-time context window monitor and one-click `/compact` / handoff controller for Google Antigravity.
 
 ## Features
-- **Live Context Breakdown**: Tracks cached prefix tokens, fresh input tokens, output tokens, cache hit rate %, remaining headroom, and estimated remaining steps.
-- **Real-Time Token Speed**: Combines Antigravity lifecycle hooks (`PreInvocation` / `PostInvocation` / `Stop`) with `transcript.jsonl` step parsing for millisecond-accurate `tok/s` telemetry.
-- **One-Click `/compact`**: Sends `/compact` (with optional focus note) directly into the active conversation from the side pane (`aux_pane`), with clipboard fallback in global view.
-- **Visual Analytics**: Inline SVG context growth & compaction chart, `tok/s` speed history bar chart, per-step breakdown table, and multi-session switcher.
+- **Comfort-First Dynamic Context Bar**: Defaults to the model's recommended comfort threshold (`200K`) in `Auto` mode and automatically expands to the true hard ceiling (`512K` for Gemini 4 Neon, `1M` / `2M` for other Gemini models, `200K` for Claude/o-series) once exceeded.
+- **Zero-Scroll Side Pane**: Single-line header with live status and per-conversation binding badge, compact core metrics (`缓存命中率`, `压缩次数`, `最近耗时`), and one-click **✨ 一键摘要接力** / **📋 复制 `/compact`**.
+- **On-Demand Diagnostics**: Collapsible **详情** drawer featuring an interactive context growth SVG chart, a step delta (`+Δ`) table to spot sudden token spikes, and multi-model collaboration breakdown when multiple models are used.
+- **Global Session Switcher**: Open from the left sidebar to inspect and switch across all active local conversations.
 
 ## Usage
-- Open from the conversation header **`+`** menu → **Context Pulse**.
-- Or open from the left sidebar → **Context Pulse**.
+- Open from the conversation header **`+`** menu → **Context Pulse** (or let the auto-open rule bind it automatically).
+- Or open from the left sidebar → **Context Pulse** for the multi-session overview.
